@@ -151,8 +151,8 @@ Record of processing activities — ACME Finanz GmbH
     namespaces    acme.crm
     provenance    1 evidenced, 0 from the mapping file, 0 undeclared
     reported      (c) categories of data subjects and of personal data: 1 of 1 activity,
-                  (e) transfers to third countries: 1 of 1 activity, (f) time limits for
-                  erasure: 1 of 1 activity
+                  (e) residency reported, not whether data went to a third country: 1 of
+                  1 activity, (f) time limits for erasure: 1 of 1 activity
     Art. 30(1)    this record has fields for (a) the controller, (b) the purposes, (c)
                   categories of data subjects and of personal data, (d) categories of
                   recipients, (e) transfers to third countries, (f) time limits for
@@ -169,6 +169,14 @@ Record of processing activities — ACME Finanz GmbH
     organisation.
 
   every activity stands on emitted evidence   ∎
+
+  Field checks — qedro's Art. 30 field checks
+  5 pass, 0 fail, 1 cannot tell, over 1 activity; each pass is counted, not listed
+  Field checks are not evidence: passing them all does not earn the mark, and failing
+  one does not withhold it.
+    acme.crm/nightly-consent-export
+    cannot tell   the runs cover the period the record is for (Art. 5(2) GDPR): the
+                  events name no schedule for it
 ```
 
 The tombstone on the last line is Qedro's, and it is withheld rather than
