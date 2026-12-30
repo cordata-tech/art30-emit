@@ -24,6 +24,7 @@ def events(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[], list
     monkeypatch.delenv("ART30_EMIT_COMMIT", raising=False)
     monkeypatch.delenv("ART30_EMIT_BRANCH", raising=False)
     monkeypatch.delenv("ART30_EMIT_PATH", raising=False)
+    monkeypatch.delenv("ART30_EMIT_STRICT", raising=False)
 
     def read() -> list[dict]:
         if not target.exists():

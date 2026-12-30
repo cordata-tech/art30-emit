@@ -25,7 +25,7 @@ not say is absent — which is the state a record has to be able to report.
 
 from __future__ import annotations
 
-from .emit import Declaration, declare, emit
+from .emit import Declaration, NotSent, declare, emit
 
 __version__ = "0.3.0"
 
@@ -38,4 +38,12 @@ FACET_SCHEMA = (
     "openlineage-art30-processing-facet.json"
 )
 
-__all__ = ["FACET_KEY", "FACET_SCHEMA", "Declaration", "__version__", "declare", "emit"]
+__all__ = [
+    "FACET_KEY",
+    "FACET_SCHEMA",
+    "Declaration",
+    "NotSent",
+    "__version__",
+    "declare",
+    "emit",
+]

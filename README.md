@@ -75,6 +75,18 @@ The command runs unchanged and its exit status is forwarded. A non-zero status e
 `FAIL` rather than `COMPLETE`, so a record built from these events can tell an
 auditor which runs finished.
 
+A stop signal (`SIGTERM`, `SIGINT` or `SIGHUP`) is passed on to the command, and the
+run ends in `FAIL` when the command dies of it. The wrapper then exits with 128 plus
+the signal's number, as a shell does: 143 for `SIGTERM`.
+
+`declare` installs no signal handler, because it runs inside your process, and Python
+ends on `SIGTERM` without raising an exception. A job that a scheduler or container
+may stop needs one line before its `declare` for the run to end in `FAIL`:
+
+```python
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+```
+
 ## Where the events go
 
 Wherever the OpenLineage client is configured to send them, through
@@ -88,6 +100,27 @@ you can read what was produced:
 ART30_EMIT_FILE=events.jsonl art30-emit --job demo/hello --purpose demonstration \
     --legal-basis consent -- echo hello
 ```
+
+## When an event cannot be sent
+
+The work runs anyway. If the backend is down, or the client's configuration cannot be
+read, `art30-emit` logs a warning that names the event and the job, and the command's
+exit status or your own exception stays what it was. The record then has a gap, and the
+warning is the only trace of it.
+
+The OpenLineage client retries a lost connection before it gives up, which took about
+nine seconds per event in our test with its default settings. Its `timeout` and `retry`
+transport settings change that.
+
+Where an unrecorded run is worse than one that did not happen, use `--strict`,
+`declare(..., strict=True)` or `ART30_EMIT_STRICT=1`. The work then does not start
+unless `START` was sent, and a `COMPLETE` that cannot be sent is an error: a non-zero
+exit from the wrapper, `NotSent` from `declare`. By then the work is done, so a
+scheduler that retries on failure will run it a second time. A failure of the work
+itself is always the one reported.
+
+A malformed declaration, such as a dataset without a namespace, is refused before the
+work starts in either mode.
 
 ## Naming the task that launched this job
 

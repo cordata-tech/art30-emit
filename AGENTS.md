@@ -75,8 +75,10 @@ sent. Do you want that?"*
   `FAIL` and propagates unchanged (`test_a_failure_emits_fail_and_still_raises`); the
   wrapper forwards the command's output and exit status untouched
   (`test_the_command_runs_and_its_output_is_untouched`,
-  `test_a_non_zero_exit_emits_fail_and_is_forwarded`).
-- **Never run a command through a shell.** `subprocess.run` with an argument list, so
+  `test_a_non_zero_exit_emits_fail_and_is_forwarded`). An event that cannot be sent is a
+  warning unless the caller asked for `strict` (`tests/test_delivery.py`), and a stop
+  signal is passed on to the command (`tests/test_signals.py`).
+- **Never run a command through a shell.** `subprocess.Popen` with an argument list, so
   `;` or `$(…)` in an argument stays an argument.
 - **Never edit the worked example's transcript by hand.**
   `examples/nightly-export/transcript.md` is captured by `tools/capture_example.py`, and
@@ -99,7 +101,8 @@ sent. Do you want that?"*
 
 - `src/art30_emit/emit.py` — `declare`, `emit` and the mapping onto OpenLineage facets.
 - `src/art30_emit/__main__.py` — the `art30-emit … -- <command>` wrapper.
-- `tests/` — `test_emit.py` for the events, `test_cli.py` for the wrapper.
+- `tests/` — `test_emit.py` for the events, `test_cli.py` for the wrapper,
+  `test_delivery.py` for events that cannot be sent, `test_signals.py` for stop signals.
 - `examples/nightly-export/` and `tools/capture_example.py` — the worked example and the
   script that captures its transcript.
 

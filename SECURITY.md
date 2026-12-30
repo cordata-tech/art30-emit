@@ -25,9 +25,9 @@ This package invents no transport, opens no connection of its own, and has no
 credential.
 
 **The command wrapper runs what it is given.** `art30-emit … -- <command>`
-executes that command with `subprocess.run` and no shell, so nothing is
+executes that command with `subprocess.Popen` and no shell, so nothing is
 interpreted: an argument containing `;` or `$(…)` is an argument. It forwards the
-exit status and emits a `FAIL` event for a non-zero one.
+exit status, passes stop signals on, and emits a `FAIL` event for a non-zero status.
 
 **It decides nothing about your data.** No validation against a compiled list of
 purposes, no legal basis inferred from a job name, no default filling a field

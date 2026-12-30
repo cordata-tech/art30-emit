@@ -12,6 +12,7 @@ invented would be one more thing to trust.
 
 from __future__ import annotations
 
+import logging
 import os
 import traceback
 import uuid
@@ -46,6 +47,8 @@ PRODUCER = "https://github.com/cordata-tech/art30-emit"
 #: distinction the record carries through to its output.
 TAG_SOURCE = "USER"
 
+log = logging.getLogger("art30_emit")
+
 
 @attr.define
 class ProcessingJobFacet(JobFacet):
@@ -74,6 +77,14 @@ COMMIT_ENV = "ART30_EMIT_COMMIT"
 BRANCH_ENV = "ART30_EMIT_BRANCH"
 PATH_ENV = "ART30_EMIT_PATH"
 
+#: Set to `1` or `true` where an unrecorded run is worse than one that did not
+#: happen. Off by default, because for most jobs it is the other way round.
+STRICT_ENV = "ART30_EMIT_STRICT"
+
+
+class NotSent(RuntimeError):
+    """An event could not be delivered, and the declaration is `strict`."""
+
 
 @dataclass
 class Declaration:
@@ -89,6 +100,10 @@ class Declaration:
     `ART30_EMIT_COMMIT`, `ART30_EMIT_BRANCH` and `ART30_EMIT_PATH` when not given
     directly, so a container image can set them once and every job it runs reports
     the same code.
+
+    `strict` decides what an undelivered event does: raise, rather than leave a
+    warning and let the work continue. `ART30_EMIT_STRICT` turns it on for every
+    job at once.
     """
 
     job: str
@@ -102,6 +117,7 @@ class Declaration:
     commit: str = ""
     branch: str = ""
     path: str = ""
+    strict: bool = False
 
     def __post_init__(self) -> None:
         if "/" not in self.job:
@@ -114,6 +130,7 @@ class Declaration:
         self.commit = self.commit or os.environ.get(COMMIT_ENV, "")
         self.branch = self.branch or os.environ.get(BRANCH_ENV, "")
         self.path = self.path or os.environ.get(PATH_ENV, "")
+        self.strict = self.strict or os.environ.get(STRICT_ENV, "").lower() in ("1", "true")
 
     @property
     def namespace(self) -> str:
@@ -287,9 +304,27 @@ def _event(
 
 
 def emit(declaration: Declaration, state: RunState, *, error: BaseException | None = None) -> None:
-    """Send one event. Exposed because a caller may already have its own run loop."""
+    """Send one event. Exposed because a caller may already have its own run loop.
+
+    An event that cannot be delivered is logged as a warning and the work goes
+    on: a backend being down is no reason for the invoices not to run. `strict`
+    raises `NotSent` instead, except for FAIL, where the work has an error of its
+    own that must not be replaced by one about the record of it.
+
+    A declaration that cannot be turned into an event still raises. That is the
+    caller's to fix, and it shows on START, before anything has run.
+    """
     set_producer(PRODUCER)
-    client().emit(_event(declaration, state, error=error))
+    event = _event(declaration, state, error=error)
+    try:
+        client().emit(event)
+    # Broad on purpose: what a transport raises is the transport's choice, and
+    # so is what the client raises for a configuration it cannot read.
+    except Exception as problem:
+        message = f"{state.value} event for {declaration.job} was not sent: {problem}"
+        if declaration.strict and state is not RunState.FAIL:
+            raise NotSent(message) from problem
+        log.warning("art30-emit: %s", message)
 
 
 @contextmanager
@@ -306,6 +341,7 @@ def declare(
     commit: str = "",
     branch: str = "",
     path: str = "",
+    strict: bool = False,
 ) -> Generator[Declaration]:
     """Emit START around a piece of work, and COMPLETE or FAIL after it.
 
@@ -315,7 +351,8 @@ def declare(
             sync_consent()
 
     A failure emits FAIL with the error, and the exception continues: a record of
-    what happened must not change what happens.
+    what happened must not change what happens. For the same reason, an event that
+    cannot be delivered is a warning rather than an exception, unless `strict`.
     """
     declaration = Declaration(
         job=job,
@@ -329,6 +366,7 @@ def declare(
         commit=commit,
         branch=branch,
         path=path,
+        strict=strict,
     )
     emit(declaration, RunState.START)
     try:

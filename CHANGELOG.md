@@ -7,6 +7,23 @@ without a major version is what goes on the wire: the `processing` facet's key a
 schema URL, and the use of the standard `tags` dataset facet for classification,
 because a consumer's record depends on both.
 
+## Unreleased
+
+- **An event that cannot be sent no longer stops or fails the work.** Until now a
+  lineage backend that was down kept the wrapped command from starting, a refused
+  `COMPLETE` turned a successful command into exit status 1, and a refused `FAIL`
+  replaced the work's own exception. Each is now a warning naming the event and the
+  job. **If you relied on the old behaviour, set `--strict`, `strict=True` or
+  `ART30_EMIT_STRICT=1`**: the work then does not start unless `START` was sent, and
+  an undelivered `COMPLETE` is an error.
+- **A stop signal reaches the wrapped command, and the run gets an end.** `SIGTERM`,
+  `SIGINT` and `SIGHUP` used to end the wrapper alone. The record kept a `START`
+  with nothing after it, and on `SIGTERM` the command carried on by itself. The
+  signal is now passed on, and `FAIL` is emitted when the command dies of it. A
+  signal the caller ignores, as `nohup` does, stays ignored.
+- **A command ended by a signal makes the wrapper exit with 128 plus the signal's
+  number**, as a shell does: 143 for `SIGTERM`, where it was 241.
+
 ## 0.3.0 — 2026-11-22
 
 - **The code that ran is reported as the standard `sourceCodeLocation` job

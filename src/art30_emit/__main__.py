@@ -10,23 +10,102 @@ The wrapper exists for the work an import cannot reach: a stored procedure
 called from a shell script, a cron job, an SSIS step, a binary somebody compiled
 in 2014. It runs the command unchanged, forwards its exit status, and emits FAIL
 rather than COMPLETE when that status is non-zero.
+
+A signal that asks the wrapper to stop is passed on to the command, and the run
+ends in whatever the command makes of it. Without that, a scheduler's timeout
+would end the wrapper alone: the command would carry on with nobody watching, and
+the record would hold a START with no end.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
+import signal
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from types import FrameType
 
 from openlineage.client.event_v2 import RunState
 
 from . import __version__
-from .emit import Declaration, emit
+from .emit import Declaration, NotSent, emit
+
+#: What a scheduler, a terminal and a closing session send to end a process.
+#: Looked up by name because Windows has no SIGHUP.
+STOP_SIGNALS = [
+    getattr(signal, name) for name in ("SIGTERM", "SIGINT", "SIGHUP") if hasattr(signal, name)
+]
 
 
 class CommandFailed(Exception):
     """A non-zero exit, carried into the FAIL event as its message."""
+
+
+def _in_terminal_foreground() -> bool:
+    """Whether Ctrl-C reaches the command without the wrapper's help.
+
+    A terminal sends SIGINT to the whole foreground process group, the command
+    included. Passing it on as well would deliver it twice, and many programs take
+    a second Ctrl-C to mean *stop without cleaning up*. Windows consoles behave the
+    same way.
+    """
+    if os.name == "nt":
+        return True
+    try:
+        terminal = os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY)
+    except OSError:
+        return False
+    try:
+        return os.tcgetpgrp(terminal) == os.getpgrp()
+    except OSError:
+        return False
+    finally:
+        os.close(terminal)
+
+
+@contextmanager
+def _passing_signals_on(process: subprocess.Popen[bytes]) -> Generator[None]:
+    """Hand a stop signal to the command, and keep waiting for it to end.
+
+    A signal the caller already ignores is left alone, which is how `nohup` works
+    and how a shell starts a background job.
+    """
+
+    def pass_on(number: int, _frame: FrameType | None) -> None:
+        if number == signal.SIGINT and _in_terminal_foreground():
+            return
+        process.send_signal(number)
+
+    previous = {}
+    for number in STOP_SIGNALS:
+        if signal.getsignal(number) is not signal.SIG_IGN:
+            previous[number] = signal.signal(number, pass_on)
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+def _run(command: Sequence[str]) -> tuple[int, str]:
+    """The exit status to forward, and how the command ended if it was not well."""
+    # Running whatever the caller named is the point, as an argument list and
+    # never through a shell.
+    process = subprocess.Popen(command)
+    with _passing_signals_on(process):
+        status = process.wait()
+    if status < 0:
+        # Popen reports death by signal N as -N; a shell, and every scheduler
+        # that reads one, reports 128 + N.
+        try:
+            name = signal.Signals(-status).name
+        except ValueError:
+            name = f"signal {-status}"
+        return 128 - status, f"{command[0]} was ended by {name}"
+    return status, f"{command[0]} exited {status}" if status else ""
 
 
 def _classify(pairs: Sequence[str]) -> dict[str, dict[str, str]]:
@@ -139,6 +218,14 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--strict",
+        action="store_true",
+        help=(
+            "do not run the command if its START event cannot be sent, and exit non-zero "
+            "if COMPLETE cannot; without it both are a warning. Also ART30_EMIT_STRICT=1"
+        ),
+    )
+    parser.add_argument(
         "command",
         nargs=argparse.REMAINDER,
         help="-- followed by the command to run",
@@ -167,26 +254,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         commit=args.commit,
         branch=args.branch,
         path=args.path,
+        strict=args.strict,
     )
 
-    emit(declaration, RunState.START)
     try:
-        # Running whatever the caller named is the point; check=False because a
-        # non-zero exit is a FAIL event to emit, not an exception to raise here.
-        completed = subprocess.run(command, check=False)
-    except OSError as error:
-        emit(declaration, RunState.FAIL, error=error)
-        raise SystemExit(f"{command[0]}: {error}") from error
+        emit(declaration, RunState.START)
+        try:
+            status, problem = _run(command)
+        except OSError as error:
+            emit(declaration, RunState.FAIL, error=error)
+            raise SystemExit(f"{command[0]}: {error}") from error
 
-    if completed.returncode:
-        emit(
-            declaration,
-            RunState.FAIL,
-            error=CommandFailed(f"{command[0]} exited {completed.returncode}"),
-        )
-    else:
-        emit(declaration, RunState.COMPLETE)
-    return completed.returncode
+        if status:
+            emit(declaration, RunState.FAIL, error=CommandFailed(problem))
+        else:
+            emit(declaration, RunState.COMPLETE)
+    except NotSent as error:
+        raise SystemExit(f"art30-emit: {error}") from error
+    return status
 
 
 if __name__ == "__main__":
