@@ -7,7 +7,7 @@ without a major version is what goes on the wire: the `processing` facet's key a
 schema URL, and the use of the standard `tags` dataset facet for classification,
 because a consumer's record depends on both.
 
-## Unreleased
+## 0.4.0 — 2026-12-30
 
 - **An event that cannot be sent no longer stops or fails the work.** Until now a
   lineage backend that was down kept the wrapped command from starting, a refused
